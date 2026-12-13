@@ -698,9 +698,9 @@ class _WorkingIndicatorState extends State<WorkingIndicator>
     super.didChangeDependencies();
     _reduceMotion = MediaQuery.of(context).disableAnimations;
     if (_reduceMotion) {
-      _controller.stop();
-    } else if (!_controller.isAnimating) {
-      _controller.repeat();
+      _controller.value = 1;
+    } else if (_controller.status == AnimationStatus.dismissed) {
+      _controller.forward();
     }
   }
 
@@ -722,8 +722,8 @@ class _WorkingIndicatorState extends State<WorkingIndicator>
         builder: (context, _) => Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: List.generate(3, (index) {
-            final phase = (_controller.value + index / 3) % 1;
-            final pulse = _reduceMotion ? .35 : sin(pi * phase);
+            final phase = (_controller.value - index * .18).clamp(0.0, 1.0);
+            final pulse = _reduceMotion ? 0.0 : sin(pi * phase);
             return Transform.translate(
               offset: Offset(0, -size * .45 * pulse),
               child: Opacity(
@@ -775,14 +775,22 @@ class LiveTail extends StatelessWidget {
                     child: MessageMarkdown(text: streaming),
                   ),
                   const SizedBox(height: 5),
-                  WorkingIndicator(color: colors.text, dotSize: 4.5),
+                  WorkingIndicator(
+                    key: ValueKey('stream-${streaming.length}'),
+                    color: colors.text,
+                    dotSize: 4.5,
+                  ),
                 ],
               )
             : Row(
                 mainAxisSize: MainAxisSize.min,
                 spacing: 9,
                 children: [
-                  WorkingIndicator(color: colors.text, dotSize: 4.5),
+                  WorkingIndicator(
+                    key: ValueKey(status ?? 'working'),
+                    color: colors.text,
+                    dotSize: 4.5,
+                  ),
                   Flexible(
                     child: Text(
                       status ?? tr('작업 중이에요…', 'Working…'),

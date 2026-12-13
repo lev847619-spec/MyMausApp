@@ -125,6 +125,7 @@ class _TurnFoldCardState extends State<TurnFoldCard> {
         label: widget.label,
         leading: widget.working
             ? WorkingIndicator(
+                key: ValueKey(widget.label),
                 color: Theme.of(context).colorScheme.primary,
                 dotSize: 4,
               )

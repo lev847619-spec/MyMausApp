@@ -27,7 +27,7 @@ void main() {
 
     await tester.pumpWidget(app());
     expect(find.byType(WorkingIndicator), findsOneWidget);
-    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
 
     await tester.pumpWidget(app(reduceMotion: true, streaming: 'A reply'));
