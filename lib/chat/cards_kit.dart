@@ -222,11 +222,13 @@ class CardChip extends StatelessWidget {
     super.key,
     required this.icon,
     required this.label,
+    this.leading,
     this.onTap,
     this.open,
   });
   final IconData icon;
   final String label;
+  final Widget? leading;
   final VoidCallback? onTap;
 
   /// Set when the chip folds content away below it: the arrow then points
@@ -251,7 +253,8 @@ class CardChip extends StatelessWidget {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(icon, size: 16, color: scheme.onSurfaceVariant),
+                  leading ??
+                      Icon(icon, size: 16, color: scheme.onSurfaceVariant),
                   const SizedBox(width: 6),
                   Flexible(
                     child: Text(

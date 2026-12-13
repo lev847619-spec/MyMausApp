@@ -499,6 +499,33 @@ class _TranscriptViewState extends State<TranscriptView>
     final id = field(message, 'id');
     final question =
         id != null && object(message['card'])?['requestType'] == 'question';
+    Widget visibleChild = question
+        ? KeyedSubtree(
+            key: _questionRows.putIfAbsent(id, GlobalKey.new),
+            child: child,
+          )
+        : child;
+    if (position == rows.length - 1) {
+      visibleChild = TweenAnimationBuilder<double>(
+        key: ValueKey('message-entry-$id'),
+        tween: Tween(begin: 0, end: 1),
+        duration: MediaQuery.of(context).disableAnimations
+            ? Duration.zero
+            : const Duration(milliseconds: 260),
+        curve: Curves.easeOutCubic,
+        builder: (context, value, child) => Opacity(
+          opacity: value,
+          child: Transform.translate(
+            offset: Offset(0, (1 - value) * 8),
+            child: Transform.scale(
+              scale: .985 + .015 * value,
+              child: child,
+            ),
+          ),
+        ),
+        child: visibleChild,
+      );
+    }
     return Padding(
       key: focused
           ? widget.focusKey
@@ -508,12 +535,7 @@ class _TranscriptViewState extends State<TranscriptView>
       padding: EdgeInsets.only(bottom: joinsNext ? 2 : gap),
       child: Spotlight(
         lit: focused && widget.highlighted != null,
-        child: question
-            ? KeyedSubtree(
-                key: _questionRows.putIfAbsent(id, GlobalKey.new),
-                child: child,
-              )
-            : child,
+        child: visibleChild,
       ),
     );
   }
@@ -537,13 +559,14 @@ class _TranscriptViewState extends State<TranscriptView>
       if (reasoning != null && reasoning.trim().isNotEmpty) reasoning,
       if (streaming.trim().isNotEmpty) streaming,
     ];
-    if (items.isEmpty && liveText.isEmpty) return const LiveTail(streaming: '');
-
     final status =
         statusLine(streaming) ??
         (reasoning != null && reasoning.trim().isNotEmpty
             ? tr('생각 중이에요…', 'Thinking…')
             : layout.narration.latest ?? tr('작업 중이에요…', 'Working…'));
+    if (items.isEmpty && liveText.isEmpty) {
+      return LiveTail(streaming: '', status: status);
+    }
     final more =
         turn != null &&
         !turn.whole &&

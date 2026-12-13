@@ -1,4 +1,4 @@
-import 'dart:math' show min;
+import 'dart:math' show min, pi, sin;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -674,6 +674,76 @@ class CodeBlock extends StatelessWidget {
   }
 }
 
+/// A compact activity pulse used only for the current live turn.
+class WorkingIndicator extends StatefulWidget {
+  const WorkingIndicator({super.key, this.color, this.dotSize = 5});
+
+  final Color? color;
+  final double dotSize;
+
+  @override
+  State<WorkingIndicator> createState() => _WorkingIndicatorState();
+}
+
+class _WorkingIndicatorState extends State<WorkingIndicator>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1050),
+  )..repeat();
+  var _reduceMotion = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _reduceMotion = MediaQuery.of(context).disableAnimations;
+    if (_reduceMotion) {
+      _controller.stop();
+    } else if (!_controller.isAnimating) {
+      _controller.repeat();
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final color = widget.color ?? Theme.of(context).colorScheme.primary;
+    final size = widget.dotSize;
+    return SizedBox(
+      width: size * 4.8,
+      height: size * 2.2,
+      child: AnimatedBuilder(
+        animation: _controller,
+        builder: (context, _) => Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: List.generate(3, (index) {
+            final phase = (_controller.value + index / 3) % 1;
+            final pulse = _reduceMotion ? .35 : sin(pi * phase);
+            return Transform.translate(
+              offset: Offset(0, -size * .45 * pulse),
+              child: Opacity(
+                opacity: _reduceMotion ? .8 : .32 + .68 * pulse,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: color,
+                    shape: BoxShape.circle,
+                  ),
+                  child: SizedBox.square(dimension: size),
+                ),
+              ),
+            );
+          }),
+        ),
+      ),
+    );
+  }
+}
+
 /// Shows received reply text, or a short waiting state before it arrives.
 class LiveTail extends StatelessWidget {
   const LiveTail({super.key, required this.streaming, this.status});
@@ -696,18 +766,23 @@ class LiveTail extends StatelessWidget {
           borderRadius: BorderRadius.circular(18),
         ),
         child: streaming.isNotEmpty
-            ? DefaultTextStyle.merge(
-                style: TextStyle(color: colors.text),
-                child: MessageMarkdown(text: streaming),
+            ? Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  DefaultTextStyle.merge(
+                    style: TextStyle(color: colors.text),
+                    child: MessageMarkdown(text: streaming),
+                  ),
+                  const SizedBox(height: 5),
+                  WorkingIndicator(color: colors.text, dotSize: 4.5),
+                ],
               )
             : Row(
                 mainAxisSize: MainAxisSize.min,
                 spacing: 9,
                 children: [
-                  const SizedBox.square(
-                    dimension: 14,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  ),
+                  WorkingIndicator(color: colors.text, dotSize: 4.5),
                   Flexible(
                     child: Text(
                       status ?? tr('작업 중이에요…', 'Working…'),

@@ -729,7 +729,10 @@ class _HomePageState extends State<HomePage> {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: theme.textTheme.titleMedium?.copyWith(
-                                color: heading(context),
+                                color:
+                                    isPinnedBot && !row.unread && !row.needsYou
+                                    ? scheme.primary
+                                    : heading(context),
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
@@ -1394,7 +1397,12 @@ class _RosterCard extends StatelessWidget {
     final brightness = theme.brightness;
     final base = skin?.composer ?? scheme.surface;
     final color = field(row.item, 'color');
-    final tint = color == null ? scheme.outline : botColor(color);
+    final isPinnedBot = row.pinned && !row.room && row.thread == null;
+    final tint = isPinnedBot
+        ? scheme.primary
+        : color == null
+        ? scheme.outline
+        : botColor(color);
     final status = row.needsYou
         ? tr('나를 기다려요', 'Your turn')
         : row.working
@@ -1407,6 +1415,8 @@ class _RosterCard extends StatelessWidget {
       borderRadius: BorderRadius.circular(radius(small: small)),
       side: selected
           ? BorderSide(color: scheme.primary, width: 2)
+          : isPinnedBot
+          ? BorderSide(color: scheme.primary.withValues(alpha: .72), width: 1.3)
           : BorderSide.none,
     );
     final titleStyle = _titleStyle(context);
@@ -1414,7 +1424,12 @@ class _RosterCard extends StatelessWidget {
       container: true,
       button: true,
       selected: selected ? true : null,
-      label: [row.name, if (title.isNotEmpty) title, status].join(', '),
+      label: [
+        row.name,
+        if (isPinnedBot) tr('고정된 메인 봇', 'Pinned main bot'),
+        if (title.isNotEmpty) title,
+        status,
+      ].join(', '),
       hint: !row.room && row.thread == null
           ? tr('길게 눌러 스레드 선택', 'Long press to choose a thread')
           : null,
@@ -1423,6 +1438,8 @@ class _RosterCard extends StatelessWidget {
       onLongPress: onLongPress,
       child: Material(
         shape: shape,
+        elevation: isPinnedBot ? 1 : 0,
+        shadowColor: scheme.primary.withValues(alpha: .2),
         clipBehavior: Clip.antiAlias,
         child: Ink(
           decoration: BoxDecoration(
@@ -1433,7 +1450,13 @@ class _RosterCard extends StatelessWidget {
               colors: [
                 Color.alphaBlend(
                   tint.withValues(
-                    alpha: brightness == Brightness.light ? .25 : .4,
+                    alpha: isPinnedBot
+                        ? brightness == Brightness.light
+                              ? .13
+                              : .22
+                        : brightness == Brightness.light
+                        ? .25
+                        : .4,
                   ),
                   base,
                 ),
@@ -1446,62 +1469,79 @@ class _RosterCard extends StatelessWidget {
             onLongPress: heldByBoard ? null : onLongPress,
             child: SizedBox(
               height: height(context, small: small, twoLines: twoLines),
-              child: Padding(
-                padding: EdgeInsets.fromLTRB(
-                  8,
-                  small ? 10 : 16,
-                  8,
-                  small ? 10 : 16,
-                ),
-                // The state follows the name, so a bot without a
-                // description has no gap above it.
-                child: Column(
-                  children: [
-                    BotAvatar(
-                      store: store,
-                      item: row.item,
-                      room: row.room,
-                      size: small ? 38 : 56,
+              child: Stack(
+                children: [
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      8,
+                      small ? 10 : 16,
+                      8,
+                      small ? 10 : 16,
                     ),
-                    SizedBox(height: small ? 6 : 8),
-                    Text(
-                      row.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: heading(context),
-                        fontSize: small ? 13 : 16,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                    if (!small && title.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 4),
-                        child: Text(
-                          title,
-                          maxLines: twoLines ? 2 : 1,
-                          textAlign: TextAlign.center,
+                    // The state follows the name, so a bot without a
+                    // description has no gap above it.
+                    child: Column(
+                      children: [
+                        BotAvatar(
+                          store: store,
+                          item: row.item,
+                          room: row.room,
+                          size: small ? 38 : 56,
+                        ),
+                        SizedBox(height: small ? 6 : 8),
+                        Text(
+                          row.name,
+                          maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: titleStyle?.copyWith(
-                            color: scheme.onSurfaceVariant,
+                          style: TextStyle(
+                            color: heading(context),
+                            fontSize: small ? 13 : 16,
+                            fontWeight: FontWeight.w500,
                           ),
                         ),
-                      ),
-                    // Gives way first when large text fills the card.
-                    Flexible(child: SizedBox(height: small ? 4 : 8)),
-                    Text(
-                      status,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: small ? 11 : 12,
-                        color: row.needsYou
-                            ? waitingTone(scheme)
-                            : scheme.onSurfaceVariant,
+                        if (!small && title.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 4),
+                            child: Text(
+                              title,
+                              maxLines: twoLines ? 2 : 1,
+                              textAlign: TextAlign.center,
+                              overflow: TextOverflow.ellipsis,
+                              style: titleStyle?.copyWith(
+                                color: scheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ),
+                        // Gives way first when large text fills the card.
+                        Flexible(child: SizedBox(height: small ? 4 : 8)),
+                        Text(
+                          status,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: small ? 11 : 12,
+                            color: row.needsYou
+                                ? waitingTone(scheme)
+                                : scheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (isPinnedBot)
+                    PositionedDirectional(
+                      top: small ? 4 : 8,
+                      end: 8,
+                      child: Tooltip(
+                        message: tr('고정된 메인 봇', 'Pinned main bot'),
+                        child: Icon(
+                          Icons.push_pin_rounded,
+                          size: 16,
+                          color: scheme.primary,
+                        ),
                       ),
                     ),
-                  ],
-                ),
+                ],
               ),
             ),
           ),
@@ -1534,10 +1574,11 @@ class RosterTile extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final compact = density == ListDensity.compact;
     final comfortable = density == ListDensity.comfortable;
+    final isPinnedBot = row.pinned && !row.room && row.thread == null;
     final line = row.working && !row.needsYou
         ? tr('작업 중…', 'Working…')
         : row.line;
-    final strong = row.unread || row.needsYou;
+    final strong = row.unread || row.needsYou || isPinnedBot;
     final title = row.detail == null ? row.name : '${row.name} · ${row.detail}';
     final status = <String>[
       if (row.needsYou) tr('나를 기다려요', 'Your turn'),
@@ -1547,7 +1588,12 @@ class RosterTile extends StatelessWidget {
     return Semantics(
       button: true,
       selected: selected ? true : null,
-      label: [title, ...status, ?line].join(', '),
+      label: [
+        title,
+        if (isPinnedBot) tr('고정된 메인 봇', 'Pinned main bot'),
+        ...status,
+        ?line,
+      ].join(', '),
       excludeSemantics: true,
       child: Ink(
         color: selected ? scheme.primaryContainer.withValues(alpha: .5) : null,
@@ -1582,13 +1628,13 @@ class RosterTile extends StatelessWidget {
                     children: [
                       Row(
                         children: [
-                          if (row.pinned && row.thread == null)
+                          if (isPinnedBot)
                             Padding(
                               padding: const EdgeInsets.only(right: 4),
                               child: Icon(
-                                Icons.push_pin,
+                                Icons.push_pin_rounded,
                                 size: 13,
-                                color: scheme.onSurfaceVariant,
+                                color: scheme.primary,
                               ),
                             ),
                           Expanded(
@@ -1601,7 +1647,10 @@ class RosterTile extends StatelessWidget {
                                 fontWeight: strong
                                     ? FontWeight.w800
                                     : FontWeight.w600,
-                                color: heading(context),
+                                color:
+                                    isPinnedBot && !row.unread && !row.needsYou
+                                    ? scheme.primary
+                                    : heading(context),
                               ),
                             ),
                           ),

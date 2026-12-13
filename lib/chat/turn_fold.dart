@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../app_language.dart';
 import '../ui_common.dart';
 import 'cards_kit.dart' show CardChip;
-import 'message_row.dart' show TranscriptWidth;
+import 'message_row.dart' show TranscriptWidth, WorkingIndicator;
 
 /// A turn behind a status line. Opened, everything the bot
 /// said along the way reads as a small chat of its own inside the chat:
@@ -123,6 +123,12 @@ class _TurnFoldCardState extends State<TurnFoldCard> {
       CardChip(
         icon: widget.working ? Icons.timelapse : Icons.check,
         label: widget.label,
+        leading: widget.working
+            ? WorkingIndicator(
+                color: Theme.of(context).colorScheme.primary,
+                dotSize: 4,
+              )
+            : null,
         open: _open,
         onTap: _toggle,
       ),

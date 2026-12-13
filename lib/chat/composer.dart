@@ -4,7 +4,8 @@ import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show MethodChannel, PlatformException;
+import 'package:flutter/services.dart'
+    show HapticFeedback, MethodChannel, PlatformException;
 import 'package:image_picker/image_picker.dart';
 
 import '../app_language.dart';
@@ -389,6 +390,7 @@ class ComposerState extends State<Composer> {
     final target = chat;
     final api = workspace.api;
     final replyToId = field(_input.replyTo, 'id');
+    unawaited(HapticFeedback.lightImpact());
     _input.sending = true;
     _input.sendFailure = null;
     _input.changed();
@@ -756,12 +758,31 @@ class ComposerState extends State<Composer> {
                   else if (!busy || !empty || sending)
                     IconButton.filled(
                       onPressed: sending || empty || listening ? null : send,
-                      icon: sending
-                          ? const SizedBox.square(
-                              dimension: 18,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.arrow_upward),
+                      icon: AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 180),
+                        switchInCurve: Curves.easeOutBack,
+                        switchOutCurve: Curves.easeIn,
+                        transitionBuilder: (child, animation) =>
+                            ScaleTransition(
+                              scale: animation,
+                              child: FadeTransition(
+                                opacity: animation,
+                                child: child,
+                              ),
+                            ),
+                        child: sending
+                            ? const SizedBox.square(
+                                key: ValueKey('sending'),
+                                dimension: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Icon(
+                                Icons.arrow_upward,
+                                key: ValueKey('send'),
+                              ),
+                      ),
                       tooltip: tr('보내기', 'Send'),
                       style: actionSize,
                     ),
