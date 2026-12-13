@@ -690,17 +690,19 @@ class _WorkingIndicatorState extends State<WorkingIndicator>
   late final AnimationController _controller = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 1050),
-  )..repeat();
-  var _reduceMotion = false;
+  );
+  bool? _reduceMotion;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _reduceMotion = MediaQuery.of(context).disableAnimations;
-    if (_reduceMotion) {
+    final reduceMotion = MediaQuery.of(context).disableAnimations;
+    if (_reduceMotion == reduceMotion) return;
+    _reduceMotion = reduceMotion;
+    if (reduceMotion) {
       _controller.value = 1;
-    } else if (_controller.status == AnimationStatus.dismissed) {
-      _controller.forward();
+    } else {
+      _controller.forward(from: 0);
     }
   }
 
@@ -714,6 +716,7 @@ class _WorkingIndicatorState extends State<WorkingIndicator>
   Widget build(BuildContext context) {
     final color = widget.color ?? Theme.of(context).colorScheme.primary;
     final size = widget.dotSize;
+    final reduceMotion = _reduceMotion ?? false;
     return SizedBox(
       width: size * 4.8,
       height: size * 2.2,
@@ -723,11 +726,11 @@ class _WorkingIndicatorState extends State<WorkingIndicator>
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: List.generate(3, (index) {
             final phase = (_controller.value - index * .18).clamp(0.0, 1.0);
-            final pulse = _reduceMotion ? 0.0 : sin(pi * phase);
+            final pulse = reduceMotion ? 0.0 : sin(pi * phase);
             return Transform.translate(
               offset: Offset(0, -size * .45 * pulse),
               child: Opacity(
-                opacity: _reduceMotion ? .8 : .32 + .68 * pulse,
+                opacity: reduceMotion ? .8 : .32 + .68 * pulse,
                 child: DecoratedBox(
                   decoration: BoxDecoration(
                     color: color,
