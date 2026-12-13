@@ -517,10 +517,7 @@ class _TranscriptViewState extends State<TranscriptView>
           opacity: value,
           child: Transform.translate(
             offset: Offset(0, (1 - value) * 8),
-            child: Transform.scale(
-              scale: .985 + .015 * value,
-              child: child,
-            ),
+            child: Transform.scale(scale: .985 + .015 * value, child: child),
           ),
         ),
         child: visibleChild,

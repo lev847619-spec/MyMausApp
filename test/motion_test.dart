@@ -17,10 +17,7 @@ void main() {
                 body: Center(
                   child: SizedBox(
                     width: 320,
-                    child: LiveTail(
-                      streaming: streaming,
-                      status: 'Working…',
-                    ),
+                    child: LiveTail(streaming: streaming, status: 'Working…'),
                   ),
                 ),
               ),

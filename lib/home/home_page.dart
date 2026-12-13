@@ -729,10 +729,7 @@ class _HomePageState extends State<HomePage> {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: theme.textTheme.titleMedium?.copyWith(
-                                color:
-                                    isPinnedBot && !row.unread && !row.needsYou
-                                    ? scheme.primary
-                                    : heading(context),
+                                color: heading(context),
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
