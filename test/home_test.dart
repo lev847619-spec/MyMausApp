@@ -932,6 +932,17 @@ void main() {
       expect(again.skin, AppSkin.system);
     });
 
+    test('persists Obsidian by its skin name', () async {
+      SharedPreferences.setMockInitialValues({});
+      final settings = AppSettings();
+      await settings.load();
+      await settings.setSkin(AppSkin.obsidian);
+      final again = AppSettings();
+      await again.load();
+      expect(again.skin, AppSkin.obsidian);
+      expect(again.skin.themeMode, ThemeMode.dark);
+    });
+
     test('honours saved dark mode with a legacy light palette', () async {
       SharedPreferences.setMockInitialValues({
         'mymaus.settings.palette': 'clay',
@@ -950,6 +961,14 @@ void main() {
       final meadow = mausTheme(Brightness.dark, AppSkin.meadow);
       expect(meadow.brightness, Brightness.light);
       expect(meadow.extension<SkinColors>(), AppSkin.meadow.colors);
+      final obsidian = mausTheme(Brightness.light, AppSkin.obsidian);
+      expect(obsidian.brightness, Brightness.dark);
+      expect(obsidian.extension<SkinColors>()?.app, const Color(0xff141519));
+      expect(obsidian.extension<SkinColors>()?.composer, const Color(0xff21232a));
+      expect(
+        obsidian.extension<SkinColors>()?.messageBubbleFill,
+        const Color(0xff262932),
+      );
     });
 
     test('every skin has its own Korean name and keeps its English one', () {
@@ -974,6 +993,7 @@ void main() {
           'Tide',
           'Cotton',
           'Grove',
+          'Obsidian',
         ],
       );
     });

@@ -2794,6 +2794,36 @@ https://example.org/article#heading
     expect(gap, 14);
   });
 
+  testWidgets('Obsidian uses a dark neutral colour for my message bubbles', (
+    tester,
+  ) async {
+    final settings = AppSettings();
+    addTearDown(settings.dispose);
+    late ({Color fill, Color text}) mine;
+    await tester.pumpWidget(
+      AppSettingsScope(
+        settings: settings,
+        child: MaterialApp(
+          theme: mausTheme(Brightness.dark, AppSkin.obsidian),
+          home: Builder(
+            builder: (context) {
+              mine = bubbleColors(context, true);
+              return const SizedBox();
+            },
+          ),
+        ),
+      ),
+    );
+    expect(mine.fill, const Color(0xff262932));
+    expect(mine.text, const Color(0xfff1f2f5));
+    settings.colorMyMessages = false;
+    settings.notifyListeners();
+    await tester.pump();
+    final scheme = mausTheme(Brightness.dark, AppSkin.obsidian).colorScheme;
+    expect(mine.fill, scheme.surfaceContainerHigh);
+    expect(mine.text, scheme.onSurface);
+  });
+
   testWidgets('composer spans an iPhone side inset and keeps Android\'s', (
     tester,
   ) async {

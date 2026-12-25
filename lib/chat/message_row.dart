@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../app_language.dart';
 import '../protocol.dart';
 import '../settings/app_settings.dart';
+import '../settings/app_skin.dart';
 import '../ui_common.dart';
 import '../voice/read_aloud.dart';
 import '../voice/voice_note.dart';
@@ -25,6 +26,7 @@ import 'transcript.dart';
   ColorScheme? palette,
 }) {
   final scheme = palette ?? Theme.of(context).colorScheme;
+  final skin = Theme.of(context).extension<SkinColors>();
   final accent = AppSettings.maybeOf(context)?.colorMyMessages ?? true;
   return !mine
       ? (
@@ -35,7 +37,10 @@ import 'transcript.dart';
           text: scheme.onSurface,
         )
       : accent
-      ? (fill: scheme.primary, text: scheme.onPrimary)
+      ? (
+          fill: skin?.messageBubbleFill ?? scheme.primary,
+          text: skin?.messageBubbleText ?? scheme.onPrimary,
+        )
       : (fill: scheme.surfaceContainerHigh, text: scheme.onSurface);
 }
 

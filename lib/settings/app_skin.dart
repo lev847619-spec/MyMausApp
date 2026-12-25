@@ -177,6 +177,27 @@ enum AppSkin {
       danger: Color(0xffbc2f34),
       dangerInk: Color(0xffffffff),
     ),
+  ),
+  obsidian(
+    Brightness.dark,
+    SkinColors(
+      app: Color(0xff141519),
+      panel: Color(0xff0d0e11),
+      inset: Color(0xff15171c),
+      card: Color(0xff1b1d23),
+      raised: Color(0xff20232a),
+      composer: Color(0xff21232a),
+      hairline: Color(0xff393c45),
+      ink: Color(0xfff1f2f5),
+      inkSecondary: Color(0xffb0b3bc),
+      accent: Color(0xffe6e8ee),
+      accentText: Color(0xffe6e8ee),
+      accentInk: Color(0xff111216),
+      danger: Color(0xffff5667),
+      dangerInk: Color(0xff21090c),
+      messageBubbleFill: Color(0xff262932),
+      messageBubbleText: Color(0xfff1f2f5),
+    ),
   );
 
   const AppSkin(this.brightness, this.colors);
@@ -197,6 +218,7 @@ enum AppSkin {
     lagoon => tr('물결', 'Tide'),
     linen => tr('목화', 'Cotton'),
     meadow => tr('숲', 'Grove'),
+    obsidian => tr('흑요석', 'Obsidian'),
   };
 
   AppSkin resolve(Brightness systemBrightness) => this == system
@@ -227,6 +249,8 @@ class SkinColors extends ThemeExtension<SkinColors> {
     required this.accentInk,
     required this.danger,
     required this.dangerInk,
+    this.messageBubbleFill,
+    this.messageBubbleText,
   });
 
   final Color app;
@@ -243,6 +267,8 @@ class SkinColors extends ThemeExtension<SkinColors> {
   final Color accentInk;
   final Color danger;
   final Color dangerInk;
+  final Color? messageBubbleFill;
+  final Color? messageBubbleText;
 
   @override
   SkinColors copyWith({
@@ -260,6 +286,8 @@ class SkinColors extends ThemeExtension<SkinColors> {
     Color? accentInk,
     Color? danger,
     Color? dangerInk,
+    Color? messageBubbleFill,
+    Color? messageBubbleText,
   }) => SkinColors(
     app: app ?? this.app,
     panel: panel ?? this.panel,
@@ -275,6 +303,8 @@ class SkinColors extends ThemeExtension<SkinColors> {
     accentInk: accentInk ?? this.accentInk,
     danger: danger ?? this.danger,
     dangerInk: dangerInk ?? this.dangerInk,
+    messageBubbleFill: messageBubbleFill ?? this.messageBubbleFill,
+    messageBubbleText: messageBubbleText ?? this.messageBubbleText,
   );
 
   @override
@@ -295,6 +325,16 @@ class SkinColors extends ThemeExtension<SkinColors> {
       accentInk: Color.lerp(accentInk, other.accentInk, t)!,
       danger: Color.lerp(danger, other.danger, t)!,
       dangerInk: Color.lerp(dangerInk, other.dangerInk, t)!,
+      messageBubbleFill: Color.lerp(
+        messageBubbleFill,
+        other.messageBubbleFill,
+        t,
+      ),
+      messageBubbleText: Color.lerp(
+        messageBubbleText,
+        other.messageBubbleText,
+        t,
+      ),
     );
   }
 }
