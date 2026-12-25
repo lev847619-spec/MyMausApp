@@ -9,6 +9,7 @@ import '../app_language.dart';
 import '../chat.dart';
 import '../chat/threads_sheet.dart';
 import '../chat/transcript.dart' show numberOf;
+import '../features/mentor_page.dart';
 import '../features/routines.dart';
 import '../protocol.dart';
 import '../settings/app_settings.dart';
@@ -748,6 +749,11 @@ class _HomePageState extends State<HomePage> {
           if (_arrangingNow)
             TextButton(onPressed: _stopArranging, child: Text(tr('완료', 'Done')))
           else ...[
+            IconButton(
+              tooltip: 'Нянька 6.5',
+              onPressed: () => _push(MentorPage(store: store)),
+              icon: const Icon(Icons.auto_awesome_outlined),
+            ),
             IconButton(
               tooltip: tr('루틴', 'Routines'),
               onPressed: () => _push(RoutinesPage(store: store)),

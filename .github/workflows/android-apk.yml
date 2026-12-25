@@ -55,6 +55,17 @@ jobs:
       - name: Run tests
         run: flutter test
 
+      - name: Build debug APK
+        run: flutter build apk --debug
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v5
+        with:
+          name: mymausapp-debug
+          path: build/app/outputs/flutter-apk/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Build split APKs
         run: flutter build apk --release --split-per-abi
 
