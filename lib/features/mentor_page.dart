@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
 import '../chat/file_kinds.dart';
@@ -9,20 +10,33 @@ import 'mentor_book.dart';
 import 'mentor_department_page.dart';
 import 'mentor_models.dart';
 
-/// Main Mentor 6.5 mobile hub («Философия нуля усилий», Obsidian style).
+typedef MentorAgentPackPicker =
+    Future<({String name, List<int> bytes})?> Function();
+
+/// Main Mentor 7.0 mobile hub («Философия нуля усилий», Obsidian style).
 ///
-/// - Defaults to calm Client Mode («Система готова», departments, live progress,
-///   ready files, and a prominent «Что-то не так» button).
+/// - Defaults to calm Client Mode: clean «Система готова» header, top
+///   «Требует внимания» card ONLY when 1-click user decisions exist,
+///   departments with DAG/Quality Gate status, ready files, `.agentpack`
+///   import, and a prominent «Что-то не так» button.
 /// - «Показать детали» reveals Engineering View (Builtin / Pi / OpenCode opt-in
-///   slots, GoModel status, and learnings/mistakes memory counters).
+///   slots, GoModel status, skills & memory counters, and live EventBus feed).
 /// - Blind-test rule: never renders manual «Соединить с ...» buttons.
 class MentorPage extends StatefulWidget {
-  const MentorPage({super.key, required this.store, this.book});
+  const MentorPage({
+    super.key,
+    required this.store,
+    this.book,
+    this.pickAgentPack,
+  });
 
   final Workspace store;
 
   /// Optional injected [MentorBook] for tests or shared state.
   final MentorBook? book;
+
+  /// Optional injected `.agentpack` file picker for tests.
+  final MentorAgentPackPicker? pickAgentPack;
 
   @override
   State<MentorPage> createState() => _MentorPageState();
@@ -32,6 +46,7 @@ class _MentorPageState extends State<MentorPage> {
   MentorBook? _ownBook;
   final _chatController = TextEditingController();
   String? _busyOutputKey;
+  String? _actingAttentionId;
 
   MentorBook get book => widget.book ?? (_ownBook ??= MentorBook(widget.store));
 
@@ -84,13 +99,113 @@ class _MentorPageState extends State<MentorPage> {
     }
   }
 
-  Future<void> _openDepartment(MentorDepartmentSummary dept) =>
+  Future<void> _openDepartmentById(String departmentId) =>
       Navigator.of(context).push<void>(
         MaterialPageRoute(
           builder: (_) =>
-              MentorDepartmentPage(book: book, departmentId: dept.id),
+              MentorDepartmentPage(book: book, departmentId: departmentId),
         ),
       );
+
+  Future<void> _openDepartment(MentorDepartmentSummary dept) =>
+      _openDepartmentById(dept.id);
+
+  Future<void> _handleAttentionAction(MentorAttentionItem item) async {
+    if (_actingAttentionId != null) return;
+    if (item.isPendingAction) {
+      setState(() => _actingAttentionId = item.id);
+      try {
+        final result = await book.confirmAction(item.pendingActionId!);
+        if (mounted) notice(context, result.message);
+      } catch (failure) {
+        if (mounted) {
+          notice(
+            context,
+            'Не удалось выполнить действие: ${readable(failure)}',
+          );
+        }
+      } finally {
+        if (mounted) setState(() => _actingAttentionId = null);
+      }
+      return;
+    }
+
+    if (item.isIncident) {
+      setState(() => _actingAttentionId = item.id);
+      try {
+        final report = await book.fixIncident(item.incidentId!);
+        if (mounted) notice(context, report);
+      } catch (failure) {
+        if (mounted) {
+          notice(context, 'Не удалось починить: ${readable(failure)}');
+        }
+      } finally {
+        if (mounted) setState(() => _actingAttentionId = null);
+      }
+      return;
+    }
+
+    if (item.hasDepartment) {
+      await _openDepartmentById(item.departmentId!);
+      return;
+    }
+
+    setState(() => _actingAttentionId = item.id);
+    try {
+      await book.diagnose(
+        targetBotId: item.botId,
+        targetDepartmentId: item.departmentId,
+      );
+    } catch (failure) {
+      if (mounted) {
+        notice(context, 'Не удалось выполнить проверку: ${readable(failure)}');
+      }
+    } finally {
+      if (mounted) setState(() => _actingAttentionId = null);
+    }
+  }
+
+  Future<void> _dismissAttention(MentorAttentionItem item) async {
+    try {
+      await book.dismissAttention(item.id);
+    } catch (failure) {
+      if (mounted) {
+        notice(context, 'Не удалось скрыть карточку: ${readable(failure)}');
+      }
+    }
+  }
+
+  Future<({String name, List<int> bytes})?> _defaultPickAgentPack() async {
+    final files = await FilePicker.pickFiles(type: FileType.any);
+    if (files.isEmpty) return null;
+    final picked = files.first;
+    return (name: picked.name, bytes: await picked.readAsBytes());
+  }
+
+  Future<void> _importAgentPack() async {
+    if (book.importingPack) return;
+    try {
+      final picker = widget.pickAgentPack ?? _defaultPickAgentPack;
+      final picked = await picker();
+      if (picked == null || !mounted) return;
+      final rawPack = book.parseAgentPackBytes(picked.bytes);
+      final result = await book.importDepartmentAgentPack(rawPack);
+      if (mounted) {
+        final name = result.department?.name ?? 'Отдел';
+        notice(
+          context,
+          'Импортирован отдел «$name» (агентов: ${result.importedBotsCount}, навыков: ${result.importedSkillsCount}).',
+        );
+      }
+    } catch (failure) {
+      if (mounted) {
+        notice(
+          context,
+          'Не удалось импортировать .agentpack: ${readable(failure)}',
+        );
+      }
+    }
+  }
 
   Future<void> _openOutput(
     String departmentId,
@@ -139,7 +254,7 @@ class _MentorPageState extends State<MentorPage> {
             children: [
               Icon(Icons.auto_awesome_rounded, size: 20),
               SizedBox(width: 8),
-              Text('Нянька 6.5'),
+              Text('Нянька 7.0'),
             ],
           ),
           actions: [
@@ -187,9 +302,23 @@ class _MentorPageState extends State<MentorPage> {
                           ),
                           const SizedBox(height: 12),
                         ],
+                        if (book.attentionItems.isNotEmpty) ...[
+                          _AttentionQueueCard(
+                            items: book.attentionItems,
+                            actingId: _actingAttentionId,
+                            dismissingId: book.dismissingAttentionId,
+                            palette: palette,
+                            onAction: (item) =>
+                                unawaited(_handleAttentionAction(item)),
+                            onDismiss: (item) =>
+                                unawaited(_dismissAttention(item)),
+                          ),
+                          const SizedBox(height: 12),
+                        ],
                         _HeroStatusCard(
                           overview: overview,
                           departments: book.departments,
+                          attentionCount: book.attentionItems.length,
                           diagnosing: book.diagnosing,
                           showDetails: showDetails,
                           palette: palette,
@@ -214,7 +343,10 @@ class _MentorPageState extends State<MentorPage> {
                           ),
                         ],
                         if (book.activePendingAction case final pending?
-                            when pending.isPending) ...[
+                            when pending.isPending &&
+                                !book.attentionItems.any(
+                                  (a) => a.pendingActionId == pending.id,
+                                )) ...[
                           const SizedBox(height: 12),
                           _PendingActionCard(
                             action: pending,
@@ -234,7 +366,14 @@ class _MentorPageState extends State<MentorPage> {
                           _EngineeringPanel(
                             overview: overview,
                             memory: memory,
+                            skillsCount: book.allSkills.isNotEmpty
+                                ? book.allSkills.length
+                                : (overview?.skillsCount ?? 0),
+                            events: book.recentEvents,
+                            loadingEvents: book.loadingEvents,
                             palette: palette,
+                            onRefreshEvents: () =>
+                                unawaited(book.refreshEvents()),
                             onFixIncident: (id) => unawaited(
                               book.fixIncident(id).catchError((Object failure) {
                                 if (mounted) {
@@ -246,12 +385,50 @@ class _MentorPageState extends State<MentorPage> {
                           ),
                         ],
                         const SizedBox(height: 18),
-                        _SectionHeader(
-                          title: 'Отделы и проекты',
-                          trailing: book.departments.isEmpty
-                              ? null
-                              : '${book.departments.length}',
-                          palette: palette,
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _SectionHeader(
+                                title: 'Отделы и проекты',
+                                trailing: book.departments.isEmpty
+                                    ? null
+                                    : '${book.departments.length}',
+                                palette: palette,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            TextButton.icon(
+                              key: const ValueKey(
+                                'mentor-import-agentpack-button',
+                              ),
+                              onPressed: book.importingPack
+                                  ? null
+                                  : () => unawaited(_importAgentPack()),
+                              style: TextButton.styleFrom(
+                                foregroundColor: palette.ink,
+                                visualDensity: VisualDensity.compact,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 6,
+                                ),
+                              ),
+                              icon: book.importingPack
+                                  ? const SizedBox.square(
+                                      dimension: 14,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    )
+                                  : const Icon(
+                                      Icons.file_upload_outlined,
+                                      size: 16,
+                                    ),
+                              label: const Text(
+                                'Импорт .agentpack',
+                                style: TextStyle(fontSize: 12.5),
+                              ),
+                            ),
+                          ],
                         ),
                         const SizedBox(height: 8),
                         if (book.departments.isEmpty)
@@ -355,10 +532,213 @@ class _MentorPageState extends State<MentorPage> {
   );
 }
 
+class _AttentionQueueCard extends StatelessWidget {
+  const _AttentionQueueCard({
+    required this.items,
+    required this.actingId,
+    required this.dismissingId,
+    required this.palette,
+    required this.onAction,
+    required this.onDismiss,
+  });
+
+  final List<MentorAttentionItem> items;
+  final String? actingId;
+  final String? dismissingId;
+  final MentorPalette palette;
+  final void Function(MentorAttentionItem item) onAction;
+  final void Function(MentorAttentionItem item) onDismiss;
+
+  String _kindLabel(String kind) => switch (kind) {
+    'pending_action' => 'Подтверждение',
+    'incident' => 'Сбой',
+    'quality_gate_escalation' => 'ОТК',
+    _ => 'Проект',
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      key: const ValueKey('mentor-attention-queue-card'),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: palette.raised,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: palette.warn.withValues(alpha: 0.5)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.notifications_active_outlined,
+                color: palette.warn,
+                size: 19,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Требует внимания',
+                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                    color: palette.ink,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: palette.warn.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  '${items.length}',
+                  style: TextStyle(
+                    color: palette.warn,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          for (var i = 0; i < items.length; i++) ...[
+            if (i > 0) ...[
+              const SizedBox(height: 10),
+              Divider(color: palette.hairline, height: 1),
+              const SizedBox(height: 10),
+            ],
+            _buildItem(context, items[i]),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildItem(BuildContext context, MentorAttentionItem item) {
+    final tone = item.isHighPriority ? palette.danger : palette.warn;
+    final busyAction = actingId == item.id;
+    final busyDismiss = dismissingId == item.id;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Container(
+              width: 8,
+              height: 8,
+              decoration: BoxDecoration(color: tone, shape: BoxShape.circle),
+            ),
+            const SizedBox(width: 7),
+            Expanded(
+              child: Text(
+                item.title,
+                style: TextStyle(
+                  color: palette.ink,
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+              decoration: BoxDecoration(
+                color: tone.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Text(
+                _kindLabel(item.kind),
+                style: TextStyle(
+                  color: tone,
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        ),
+        if (item.description.isNotEmpty) ...[
+          const SizedBox(height: 5),
+          Text(
+            item.description,
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(color: palette.muted, fontSize: 13, height: 1.35),
+          ),
+        ],
+        if (item.risk case final risk?) ...[
+          const SizedBox(height: 4),
+          Text(
+            risk.reversible
+                ? '${risk.label} · Можно откатить'
+                : risk.label,
+            style: TextStyle(color: palette.muted, fontSize: 11.5),
+          ),
+        ],
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            Expanded(
+              child: FilledButton(
+                key: ValueKey('attention-action-${item.id}'),
+                onPressed: (busyAction || busyDismiss)
+                    ? null
+                    : () => onAction(item),
+                style: FilledButton.styleFrom(
+                  backgroundColor: palette.accent,
+                  foregroundColor: palette.accentInk,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                child: busyAction
+                    ? SizedBox.square(
+                        dimension: 15,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: palette.accentInk,
+                        ),
+                      )
+                    : Text(
+                        item.actionLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            TextButton(
+              key: ValueKey('attention-dismiss-${item.id}'),
+              onPressed: (busyAction || busyDismiss)
+                  ? null
+                  : () => onDismiss(item),
+              style: TextButton.styleFrom(foregroundColor: palette.muted),
+              child: busyDismiss
+                  ? const SizedBox.square(
+                      dimension: 14,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text('Скрыть'),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
 class _HeroStatusCard extends StatelessWidget {
   const _HeroStatusCard({
     required this.overview,
     required this.departments,
+    required this.attentionCount,
     required this.diagnosing,
     required this.showDetails,
     required this.palette,
@@ -368,6 +748,7 @@ class _HeroStatusCard extends StatelessWidget {
 
   final MentorOverview? overview;
   final List<MentorDepartmentSummary> departments;
+  final int attentionCount;
   final bool diagnosing;
   final bool showDetails;
   final MentorPalette palette;
@@ -394,6 +775,11 @@ class _HeroStatusCard extends StatelessWidget {
       headline = 'Есть задача для проверки';
       subtitle =
           'Открытых замечаний: $openIncidents. Нянька может проверить и исправить всё сама.';
+    } else if (attentionCount > 0) {
+      dotColor = palette.warn;
+      headline = 'Нужно решение ($attentionCount)';
+      subtitle =
+          'Сверху показаны карточки, где нужен ваш 1 клик. Остальные процессы идут тихо в фоне.';
     } else if (runningCount > 0) {
       dotColor = palette.ok;
       headline = 'Система готова · В работе ($runningCount)';
@@ -758,13 +1144,21 @@ class _EngineeringPanel extends StatelessWidget {
   const _EngineeringPanel({
     required this.overview,
     required this.memory,
+    required this.skillsCount,
+    required this.events,
+    required this.loadingEvents,
     required this.palette,
+    required this.onRefreshEvents,
     required this.onFixIncident,
   });
 
   final MentorOverview? overview;
   final MentorMemorySummary? memory;
+  final int skillsCount;
+  final List<MentorBusEvent> events;
+  final bool loadingEvents;
   final MentorPalette palette;
+  final VoidCallback onRefreshEvents;
   final void Function(String incidentId) onFixIncident;
 
   @override
@@ -777,6 +1171,7 @@ class _EngineeringPanel extends StatelessWidget {
       for (final incident in overview?.incidents ?? const <MentorSupervisorIncident>[])
         if (incident.isOpen) incident,
     ];
+    final newestEvents = events.reversed.take(8).toList();
 
     return Container(
       key: const ValueKey('mentor-engineering-panel'),
@@ -807,6 +1202,19 @@ class _EngineeringPanel extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
+              Expanded(
+                child: _MetricTile(
+                  label: 'Навыки 7.0',
+                  value: '$skillsCount',
+                  tone: skillsCount > 0 ? palette.ok : palette.muted,
+                  palette: palette,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
               Expanded(
                 child: _MetricTile(
                   label: 'Память · Уроки',
@@ -946,6 +1354,128 @@ class _EngineeringPanel extends StatelessWidget {
                 ),
               ),
           ],
+          const SizedBox(height: 14),
+          Divider(color: palette.hairline, height: 1),
+          const SizedBox(height: 10),
+          Container(
+            key: const ValueKey('mentor-event-bus-panel'),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Шина событий (EventBus)',
+                        style: TextStyle(
+                          color: palette.muted,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    if (events.isNotEmpty)
+                      Text(
+                        '${events.length}',
+                        style: TextStyle(
+                          color: palette.muted,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    IconButton(
+                      key: const ValueKey('mentor-events-refresh-button'),
+                      tooltip: 'Обновить события',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: loadingEvents ? null : onRefreshEvents,
+                      icon: loadingEvents
+                          ? const SizedBox.square(
+                              dimension: 14,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : Icon(
+                              Icons.refresh_rounded,
+                              size: 16,
+                              color: palette.muted,
+                            ),
+                    ),
+                  ],
+                ),
+                if (loadingEvents && newestEvents.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Text(
+                      'Загружаю события…',
+                      style: TextStyle(color: palette.muted, fontSize: 12),
+                    ),
+                  )
+                else if (newestEvents.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: Text(
+                      'Событий пока нет.',
+                      style: TextStyle(color: palette.muted, fontSize: 12),
+                    ),
+                  )
+                else
+                  for (final ev in newestEvents)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: palette.card,
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(color: palette.hairline),
+                            ),
+                            child: Text(
+                              ev.tier != null
+                                  ? '${ev.source} · T${ev.tier}'
+                                  : ev.source,
+                              style: TextStyle(
+                                color: palette.ink,
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 7),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  ev.summary,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: palette.ink,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                                Text(
+                                  ev.kind,
+                                  style: TextStyle(
+                                    color: palette.muted,
+                                    fontSize: 10.5,
+                                    fontFamily: 'monospace',
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+              ],
+            ),
+          ),
         ],
       ),
     );
@@ -1137,7 +1667,14 @@ class _DepartmentCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final latest = dept.latestProject;
     final progress = latest?.progress;
+    final dag = latest?.dag;
     final filesCount = latest?.outputFiles.length ?? 0;
+    final subtitleParts = <String>[
+      '${dept.specialistsCount} агент(ов)',
+      if (dag != null && dag.totalNodes > 0)
+        'DAG ${dag.completedNodes}/${dag.totalNodes}',
+      if (filesCount > 0) 'Файлов: $filesCount',
+    ];
 
     return Material(
       color: palette.card,
@@ -1179,7 +1716,7 @@ class _DepartmentCard extends StatelessWidget {
                               ?.copyWith(color: palette.ink),
                         ),
                         Text(
-                          '${dept.specialistsCount} агент(ов)${filesCount > 0 ? ' · Файлов: $filesCount' : ''}',
+                          subtitleParts.join(' · '),
                           style: TextStyle(color: palette.muted, fontSize: 12.5),
                         ),
                       ],

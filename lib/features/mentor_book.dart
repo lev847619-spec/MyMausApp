@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -27,17 +28,25 @@ typedef MentorFileDownloader =
       void Function(double? share)? onProgress,
     });
 
-/// State and API bridge for Mentor 6.5 (Zero-Effort Philosophy).
+/// State and API bridge for Mentor 7.0 (Zero-Effort Philosophy).
 ///
 /// Mirrors the server endpoints on `openmausbot-local`:
 /// - `GET /api/mentor/supervisor/overview`
 /// - `GET /api/mentor/supervisor/memory`
+/// - `GET /api/mentor/supervisor/attention`
+/// - `POST /api/mentor/supervisor/attention/:id/dismiss`
+/// - `GET /api/mentor/supervisor/events`
 /// - `POST /api/mentor/supervisor/diagnose`
 /// - `POST /api/mentor/supervisor/confirm-action`
 /// - `POST /api/mentor/supervisor/chat`
 /// - `POST /api/mentor/supervisor/incidents/:id/fix`
+/// - `GET /api/mentor/skills`
 /// - `GET /api/mentor/departments`
+/// - `GET /api/mentor/departments/:id/skills`
+/// - `GET /api/mentor/departments/:id/export`
+/// - `POST /api/mentor/departments/import`
 /// - `GET /api/mentor/departments/:id/projects`
+/// - `GET /api/mentor/departments/:id/projects/:projectId/audit`
 /// - `POST /api/mentor/departments/:id/projects/run`
 /// - `GET /api/mentor/departments/:id/outputs/:filename`
 class MentorBook extends ChangeNotifier {
@@ -78,6 +87,17 @@ class MentorBook extends ChangeNotifier {
   MentorOverview? overview;
   MentorMemorySummary? memory;
   List<MentorDepartmentSummary> departments = [];
+  List<MentorAttentionItem> attentionItems = [];
+  String? dismissingAttentionId;
+  String? actingAttentionId;
+  List<MentorBusEvent> recentEvents = [];
+  bool loadingEvents = false;
+  List<MentorSkillEntry> allSkills = [];
+  Map<String, List<MentorSkillEntry>> departmentSkills = {};
+  Map<String, DepartmentProjectAuditData> projectAudits = {};
+  Set<String> loadingAudits = {};
+  bool importingPack = false;
+  String? exportingDepartmentId;
 
   bool diagnosing = false;
   MentorDiagnosticReport? lastDiagnostic;
@@ -108,8 +128,9 @@ class MentorBook extends ChangeNotifier {
     if (clientMode == value) return;
     clientMode = value;
     _changed();
-    if (!value && memory == null) {
-      unawaited(refreshMemory());
+    if (!value) {
+      if (memory == null) unawaited(refreshMemory());
+      if (recentEvents.isEmpty) unawaited(refreshEvents());
     }
     try {
       final prefs = await SharedPreferences.getInstance().timeout(
@@ -151,6 +172,17 @@ class MentorBook extends ChangeNotifier {
       overview = null;
       memory = null;
       departments = [];
+      attentionItems = [];
+      dismissingAttentionId = null;
+      actingAttentionId = null;
+      recentEvents = [];
+      loadingEvents = false;
+      allSkills = [];
+      departmentSkills = {};
+      projectAudits = {};
+      loadingAudits = {};
+      importingPack = false;
+      exportingDepartmentId = null;
       lastDiagnostic = null;
       activePendingAction = null;
       lastChatReply = null;
@@ -220,11 +252,21 @@ class MentorBook extends ChangeNotifier {
         'GET',
         '/api/mentor/supervisor/memory',
       ).catchError((Object _) => <String, dynamic>{});
+      final attentionFuture = send(
+        'GET',
+        '/api/mentor/supervisor/attention',
+      ).catchError((Object _) => <String, dynamic>{});
+      final skillsFuture = send(
+        'GET',
+        '/api/mentor/skills',
+      ).catchError((Object _) => <String, dynamic>{});
 
       final results = await Future.wait<Json>([
         overviewFuture,
         departmentsFuture,
         memoryFuture,
+        attentionFuture,
+        skillsFuture,
       ]);
       if (_disposed || generation != _generation) return;
 
@@ -239,6 +281,26 @@ class MentorBook extends ChangeNotifier {
         memory = MentorMemorySummary.fromJson(memoryJson);
       } else {
         memory = overview?.memorySummary;
+      }
+
+      final attentionJson = results[3];
+      if (attentionJson.containsKey('items')) {
+        attentionItems = [
+          for (final item in objects(attentionJson['items']))
+            MentorAttentionItem.fromJson(item),
+        ].where(
+          (item) => !isProtectedStudyBot(id: item.botId, name: item.title),
+        ).toList();
+      } else {
+        attentionItems = overview?.attentionQueue ?? const [];
+      }
+
+      final skillsJson = results[4];
+      if (skillsJson.containsKey('skills')) {
+        allSkills = [
+          for (final item in objects(skillsJson['skills']))
+            MentorSkillEntry.fromJson(item),
+        ];
       }
 
       // Surface latest pending action from factory thread if none is active.
@@ -264,8 +326,8 @@ class MentorBook extends ChangeNotifier {
           (failure.status == 403 || failure.status == 404);
       error = unavailable
           ? failure is ApiError && failure.status == 403
-                ? 'У этого телефона нет доступа к Няньке 6.5.'
-                : 'Обновите OpenMausBot на компьютере до Няньки 6.5.'
+                ? 'У этого телефона нет доступа к Няньке 7.0.'
+                : 'Обновите OpenMausBot на компьютере до Няньки 7.0.'
           : 'Не удалось загрузить состояние Няньки. ${readable(failure)}';
     } finally {
       if (!_disposed && generation == _generation) {
@@ -283,6 +345,271 @@ class MentorBook extends ChangeNotifier {
       _changed();
     } catch (_) {
       // Keep previous memory summary if refresh fails.
+    }
+  }
+
+  Future<List<MentorAttentionItem>> refreshAttention() async {
+    try {
+      final result = await send('GET', '/api/mentor/supervisor/attention');
+      if (_disposed) return attentionItems;
+      attentionItems = [
+        for (final item in objects(result['items']))
+          MentorAttentionItem.fromJson(item),
+      ].where(
+        (item) => !isProtectedStudyBot(id: item.botId, name: item.title),
+      ).toList();
+      _changed();
+    } catch (_) {
+      // Keep existing attention queue on transient errors.
+    }
+    return attentionItems;
+  }
+
+  Future<bool> dismissAttention(String attentionId) async {
+    if (dismissingAttentionId != null) return false;
+    dismissingAttentionId = attentionId;
+    _changed();
+    try {
+      final result = await send(
+        'POST',
+        '/api/mentor/supervisor/attention/${routeId(attentionId)}/dismiss',
+      );
+      final ok = result['ok'] != false;
+      if (!_disposed && ok) {
+        attentionItems = [
+          for (final item in attentionItems)
+            if (item.id != attentionId) item,
+        ];
+        if (activePendingAction != null &&
+            'pending:${activePendingAction!.id}' == attentionId) {
+          activePendingAction = null;
+        }
+      }
+      return ok;
+    } finally {
+      if (!_disposed) {
+        dismissingAttentionId = null;
+        _changed();
+      }
+    }
+  }
+
+  Future<List<MentorBusEvent>> refreshEvents({
+    String? projectId,
+    String? departmentId,
+    int limit = 40,
+  }) async {
+    loadingEvents = true;
+    _changed();
+    try {
+      final result = await send(
+        'GET',
+        '/api/mentor/supervisor/events',
+        query: {
+          'limit': '$limit',
+          if (projectId != null && projectId.isNotEmpty) 'projectId': projectId,
+          if (departmentId != null && departmentId.isNotEmpty)
+            'departmentId': departmentId,
+        },
+      );
+      if (_disposed) return recentEvents;
+      recentEvents = [
+        for (final item in objects(result['events']))
+          MentorBusEvent.fromJson(item),
+      ];
+      return recentEvents;
+    } catch (_) {
+      return recentEvents;
+    } finally {
+      if (!_disposed) {
+        loadingEvents = false;
+        _changed();
+      }
+    }
+  }
+
+  Future<List<MentorSkillEntry>> refreshAllSkills() async {
+    try {
+      final result = await send('GET', '/api/mentor/skills');
+      if (_disposed) return allSkills;
+      allSkills = [
+        for (final item in objects(result['skills']))
+          MentorSkillEntry.fromJson(item),
+      ];
+      _changed();
+    } catch (_) {
+      // Keep existing skills cache on failure.
+    }
+    return allSkills;
+  }
+
+  List<MentorSkillEntry> skillsForDepartment(String departmentId) {
+    final cached = departmentSkills[departmentId];
+    if (cached != null) return cached;
+    return [
+      for (final skill in allSkills)
+        if (skill.departmentId == departmentId) skill,
+    ];
+  }
+
+  Future<List<MentorSkillEntry>> refreshDepartmentSkills(
+    String departmentId,
+  ) async {
+    try {
+      final result = await send(
+        'GET',
+        '/api/mentor/departments/${routeId(departmentId)}/skills',
+      );
+      final skills = [
+        for (final item in objects(result['skills']))
+          MentorSkillEntry.fromJson(item),
+      ];
+      if (!_disposed) {
+        departmentSkills = {...departmentSkills, departmentId: skills};
+        _changed();
+      }
+      return skills;
+    } catch (_) {
+      return skillsForDepartment(departmentId);
+    }
+  }
+
+  String _auditKey(String departmentId, String projectId) =>
+      '$departmentId:$projectId';
+
+  DepartmentProjectAuditData? auditForProject(
+    String departmentId,
+    String projectId,
+  ) => projectAudits[_auditKey(departmentId, projectId)];
+
+  bool isLoadingAudit(String departmentId, String projectId) =>
+      loadingAudits.contains(_auditKey(departmentId, projectId));
+
+  Future<DepartmentProjectAuditData?> refreshProjectAudit(
+    String departmentId,
+    String projectId,
+  ) async {
+    final key = _auditKey(departmentId, projectId);
+    if (loadingAudits.contains(key)) return projectAudits[key];
+    loadingAudits = {...loadingAudits, key};
+    _changed();
+    try {
+      final result = await send(
+        'GET',
+        '/api/mentor/departments/${routeId(departmentId)}/projects/${routeId(projectId)}/audit',
+      );
+      final data = DepartmentProjectAuditData.fromJson(result);
+      if (!_disposed) {
+        projectAudits = {...projectAudits, key: data};
+      }
+      return data;
+    } catch (_) {
+      return projectAudits[key];
+    } finally {
+      if (!_disposed) {
+        loadingAudits = {...loadingAudits}..remove(key);
+        _changed();
+      }
+    }
+  }
+
+  Future<({Json pack, String fileName, String prettyJson})>
+  fetchDepartmentAgentPack(String departmentId) async {
+    exportingDepartmentId = departmentId;
+    _changed();
+    try {
+      final pack = await send(
+        'GET',
+        '/api/mentor/departments/${routeId(departmentId)}/export',
+      );
+      final prettyJson = const JsonEncoder.withIndent('  ').convert(pack);
+      final safeSlug = departmentId.replaceAll(
+        RegExp(r'[^a-zA-Z0-9._-]+'),
+        '_',
+      );
+      final fileName =
+          '${safeSlug.isEmpty ? 'department' : safeSlug}.agentpack.json';
+      return (pack: pack, fileName: fileName, prettyJson: prettyJson);
+    } finally {
+      if (!_disposed) {
+        exportingDepartmentId = null;
+        _changed();
+      }
+    }
+  }
+
+  Future<FileDownload> writeAgentPackTempFile(
+    String fileName,
+    String prettyJson,
+  ) async {
+    final tempDir = await Directory(
+      '${(await getTemporaryDirectory()).path}/mentor_exports/${requestId()}',
+    ).create(recursive: true);
+    final safeName = fileName.replaceAll(
+      RegExp(r'[^A-Za-z0-9._\-\u0400-\u04FF]+'),
+      '_',
+    );
+    final target = File(
+      '${tempDir.path}/${safeName.isEmpty ? 'department.agentpack.json' : safeName}',
+    );
+    final bytes = utf8.encode('$prettyJson\n');
+    await target.writeAsBytes(bytes, flush: true);
+    return FileDownload(target, fileName, 'application/json', bytes.length);
+  }
+
+  Json parseAgentPackBytes(List<int> bytes) {
+    var text = utf8.decode(bytes, allowMalformed: false);
+    if (text.startsWith('\uFEFF')) text = text.substring(1);
+    final decoded = jsonDecode(text);
+    if (decoded is! Map<String, dynamic> ||
+        decoded['format'] != 'openmausbot.agentpack') {
+      throw const FormatException(
+        'Выберите корректный файл .agentpack (JSON формата openmausbot.agentpack).',
+      );
+    }
+    return decoded;
+  }
+
+  Future<AgentPackImportResult> importDepartmentAgentPack(
+    Json rawPack, {
+    String? nameOverride,
+  }) async {
+    importingPack = true;
+    _changed();
+    try {
+      final result = await send(
+        'POST',
+        '/api/mentor/departments/import',
+        body: {
+          'pack': rawPack,
+          if (nameOverride != null && nameOverride.trim().isNotEmpty)
+            'nameOverride': nameOverride.trim(),
+        },
+        timeout: const Duration(seconds: 60),
+      );
+      final parsed = AgentPackImportResult.fromJson(result);
+      if (!_disposed) {
+        final importedDept = parsed.department;
+        if (importedDept != null) {
+          final rest = [
+            for (final d in departments)
+              if (d.id != importedDept.id) d,
+          ];
+          departments = [importedDept, ...rest];
+        }
+        actionResultOk = parsed.ok;
+        actionResultMessage = importedDept == null
+            ? 'Отдел импортирован из .agentpack.'
+            : 'Импортирован отдел «${importedDept.name}» (агентов: ${parsed.importedBotsCount}, навыков: ${parsed.importedSkillsCount}).';
+        _changed();
+        unawaited(load());
+      }
+      return parsed;
+    } finally {
+      if (!_disposed) {
+        importingPack = false;
+        _changed();
+      }
     }
   }
 

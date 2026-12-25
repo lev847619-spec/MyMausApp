@@ -565,6 +565,330 @@ class MentorSupervisorExcludedBot {
       );
 }
 
+class MentorAttentionItem {
+  const MentorAttentionItem({
+    required this.id,
+    required this.kind,
+    required this.priority,
+    required this.title,
+    required this.description,
+    this.departmentId,
+    this.projectId,
+    this.botId,
+    this.incidentId,
+    this.pendingActionId,
+    required this.actionLabel,
+    this.risk,
+    required this.createdAt,
+  });
+
+  final String id;
+  final String kind;
+  final String priority;
+  final String title;
+  final String description;
+  final String? departmentId;
+  final String? projectId;
+  final String? botId;
+  final String? incidentId;
+  final String? pendingActionId;
+  final String actionLabel;
+  final MentorRiskAssessment? risk;
+  final String createdAt;
+
+  bool get isHighPriority => priority == 'high';
+  bool get isPendingAction =>
+      kind == 'pending_action' && (pendingActionId?.isNotEmpty ?? false);
+  bool get isIncident =>
+      kind == 'incident' && (incidentId?.isNotEmpty ?? false);
+  bool get hasDepartment => departmentId?.isNotEmpty ?? false;
+
+  factory MentorAttentionItem.fromJson(Json json) {
+    final riskJson = object(json['risk']);
+    return MentorAttentionItem(
+      id: field(json, 'id') ?? '',
+      kind: field(json, 'kind') ?? 'project_failed',
+      priority: field(json, 'priority') ?? 'medium',
+      title: field(json, 'title') ?? 'Требуется внимание',
+      description: field(json, 'description') ?? '',
+      departmentId: field(json, 'departmentId'),
+      projectId: field(json, 'projectId'),
+      botId: field(json, 'botId'),
+      incidentId: field(json, 'incidentId'),
+      pendingActionId: field(json, 'pendingActionId'),
+      actionLabel: field(json, 'actionLabel') ?? 'Открыть',
+      risk: riskJson == null ? null : MentorRiskAssessment.fromJson(riskJson),
+      createdAt: field(json, 'createdAt') ?? '',
+    );
+  }
+}
+
+class MentorBusEvent {
+  const MentorBusEvent({
+    required this.id,
+    required this.timestamp,
+    required this.kind,
+    required this.source,
+    this.projectId,
+    this.departmentId,
+    this.botId,
+    this.taskId,
+    this.tier,
+    required this.summary,
+    this.data,
+  });
+
+  final String id;
+  final String timestamp;
+  final String kind;
+  final String source;
+  final String? projectId;
+  final String? departmentId;
+  final String? botId;
+  final String? taskId;
+  final int? tier;
+  final String summary;
+  final Json? data;
+
+  factory MentorBusEvent.fromJson(Json json) => MentorBusEvent(
+    id: field(json, 'id') ?? '',
+    timestamp: field(json, 'timestamp') ?? '',
+    kind: field(json, 'kind') ?? '',
+    source: field(json, 'source') ?? 'supervisor',
+    projectId: field(json, 'projectId'),
+    departmentId: field(json, 'departmentId'),
+    botId: field(json, 'botId'),
+    taskId: field(json, 'taskId'),
+    tier: json['tier'] is num ? (json['tier'] as num).toInt() : null,
+    summary: field(json, 'summary') ?? '',
+    data: object(json['data']),
+  );
+}
+
+class DepartmentTaskItem {
+  const DepartmentTaskItem({
+    required this.id,
+    required this.botId,
+    required this.botName,
+    required this.roleTitle,
+    required this.task,
+    required this.status,
+    required this.output,
+    required this.confidence,
+    required this.routeOrModel,
+    required this.tierUsed,
+    this.toolCallsCount = 0,
+    this.dependsOn = const [],
+    this.nextTask,
+    required this.kanbanColumn,
+    this.attempts = 0,
+    this.maxRetries = 0,
+    this.appliedSkills = const [],
+    this.harnessId,
+  });
+
+  final String id;
+  final String botId;
+  final String botName;
+  final String roleTitle;
+  final String task;
+  final String status;
+  final String output;
+  final double confidence;
+  final String routeOrModel;
+  final int tierUsed;
+  final int toolCallsCount;
+  final List<String> dependsOn;
+  final String? nextTask;
+  final String kanbanColumn;
+  final int attempts;
+  final int maxRetries;
+  final List<String> appliedSkills;
+  final String? harnessId;
+
+  factory DepartmentTaskItem.fromJson(Json json) {
+    final rawStatus = field(json, 'status') ?? 'pending';
+    final fallbackColumn = switch (rawStatus) {
+      'done' => 'done',
+      'failed' => 'failed',
+      _ => 'todo',
+    };
+    return DepartmentTaskItem(
+      id: field(json, 'id') ?? '',
+      botId: field(json, 'botId') ?? '',
+      botName: field(json, 'botName') ?? '',
+      roleTitle: field(json, 'roleTitle') ?? '',
+      task: field(json, 'task') ?? '',
+      status: rawStatus,
+      output: field(json, 'output') ?? '',
+      confidence: _doubleOf(json['confidence']),
+      routeOrModel: field(json, 'routeOrModel') ?? '',
+      tierUsed: _intOf(json['tierUsed'], 1),
+      toolCallsCount: _intOf(json['toolCallsCount']),
+      dependsOn: _stringsOf(json['dependsOn']),
+      nextTask: field(json, 'nextTask'),
+      kanbanColumn: field(json, 'kanbanColumn') ?? fallbackColumn,
+      attempts: _intOf(json['attempts']),
+      maxRetries: _intOf(json['maxRetries']),
+      appliedSkills: _stringsOf(json['appliedSkills']),
+      harnessId: field(json, 'harnessId'),
+    );
+  }
+}
+
+class DepartmentAuditEntry {
+  const DepartmentAuditEntry({
+    required this.id,
+    required this.timestamp,
+    required this.actor,
+    required this.action,
+    this.taskId,
+    this.tier,
+    this.harnessId,
+    required this.summary,
+    this.details,
+  });
+
+  final String id;
+  final String timestamp;
+  final String actor;
+  final String action;
+  final String? taskId;
+  final int? tier;
+  final String? harnessId;
+  final String summary;
+  final Json? details;
+
+  factory DepartmentAuditEntry.fromJson(Json json) => DepartmentAuditEntry(
+    id: field(json, 'id') ?? '',
+    timestamp: field(json, 'timestamp') ?? '',
+    actor: field(json, 'actor') ?? '',
+    action: field(json, 'action') ?? '',
+    taskId: field(json, 'taskId'),
+    tier: json['tier'] is num ? (json['tier'] as num).toInt() : null,
+    harnessId: field(json, 'harnessId'),
+    summary: field(json, 'summary') ?? '',
+    details: object(json['details']),
+  );
+}
+
+class DepartmentDagSummary {
+  const DepartmentDagSummary({
+    required this.totalNodes,
+    required this.completedNodes,
+    required this.failedNodes,
+    required this.chainedTransitions,
+    required this.executionOrder,
+    required this.hasCycles,
+    required this.aggregatePercent,
+  });
+
+  final int totalNodes;
+  final int completedNodes;
+  final int failedNodes;
+  final int chainedTransitions;
+  final List<String> executionOrder;
+  final bool hasCycles;
+  final int aggregatePercent;
+
+  factory DepartmentDagSummary.fromJson(Json json) => DepartmentDagSummary(
+    totalNodes: _intOf(json['totalNodes']),
+    completedNodes: _intOf(json['completedNodes']),
+    failedNodes: _intOf(json['failedNodes']),
+    chainedTransitions: _intOf(json['chainedTransitions']),
+    executionOrder: _stringsOf(json['executionOrder']),
+    hasCycles: _boolOf(json['hasCycles']),
+    aggregatePercent: _intOf(json['aggregatePercent']).clamp(0, 100),
+  );
+}
+
+class MentorSkillEntry {
+  const MentorSkillEntry({
+    required this.id,
+    this.schemaVersion = 1,
+    this.departmentId,
+    this.domain,
+    this.role,
+    required this.title,
+    required this.description,
+    this.triggerKeywords = const [],
+    this.steps = const [],
+    required this.verificationRule,
+    this.sourceProjectId,
+    required this.qualityScore,
+    required this.rating,
+    required this.usesCount,
+    required this.successCount,
+    this.createdAt = '',
+    this.updatedAt = '',
+  });
+
+  final String id;
+  final int schemaVersion;
+  final String? departmentId;
+  final String? domain;
+  final String? role;
+  final String title;
+  final String description;
+  final List<String> triggerKeywords;
+  final List<String> steps;
+  final String verificationRule;
+  final String? sourceProjectId;
+  final int qualityScore;
+  final double rating;
+  final int usesCount;
+  final int successCount;
+  final String createdAt;
+  final String updatedAt;
+
+  factory MentorSkillEntry.fromJson(Json json) => MentorSkillEntry(
+    id: field(json, 'id') ?? '',
+    schemaVersion: _intOf(json['schemaVersion'], 1),
+    departmentId: field(json, 'departmentId'),
+    domain: field(json, 'domain'),
+    role: field(json, 'role'),
+    title: field(json, 'title') ?? '',
+    description: field(json, 'description') ?? '',
+    triggerKeywords: _stringsOf(json['triggerKeywords']),
+    steps: _stringsOf(json['steps']),
+    verificationRule: field(json, 'verificationRule') ?? '',
+    sourceProjectId: field(json, 'sourceProjectId'),
+    qualityScore: _intOf(json['qualityScore'], 80),
+    rating: _doubleOf(json['rating'], 4.0),
+    usesCount: _intOf(json['usesCount'], 1),
+    successCount: _intOf(json['successCount'], 1),
+    createdAt: field(json, 'createdAt') ?? '',
+    updatedAt: field(json, 'updatedAt') ?? '',
+  );
+}
+
+class DepartmentProjectAuditData {
+  const DepartmentProjectAuditData({
+    required this.projectId,
+    required this.departmentId,
+    this.auditLog = const [],
+    this.dag,
+  });
+
+  final String projectId;
+  final String departmentId;
+  final List<DepartmentAuditEntry> auditLog;
+  final DepartmentDagSummary? dag;
+
+  factory DepartmentProjectAuditData.fromJson(Json json) {
+    final dagJson = object(json['dag']);
+    return DepartmentProjectAuditData(
+      projectId: field(json, 'projectId') ?? '',
+      departmentId: field(json, 'departmentId') ?? '',
+      auditLog: [
+        for (final item in objects(json['auditLog']))
+          DepartmentAuditEntry.fromJson(item),
+      ],
+      dag: dagJson == null ? null : DepartmentDagSummary.fromJson(dagJson),
+    );
+  }
+}
+
 class MentorOverview {
   const MentorOverview({
     required this.threads,
@@ -573,6 +897,10 @@ class MentorOverview {
     required this.incidents,
     required this.openIncidentsCount,
     this.memorySummary,
+    this.attentionQueue = const [],
+    this.attentionCount = 0,
+    this.skillsCount = 0,
+    this.mentorVersion = '7.0',
     required this.updatedAt,
   });
 
@@ -582,6 +910,10 @@ class MentorOverview {
   final List<MentorSupervisorIncident> incidents;
   final int openIncidentsCount;
   final MentorMemorySummary? memorySummary;
+  final List<MentorAttentionItem> attentionQueue;
+  final int attentionCount;
+  final int skillsCount;
+  final String mentorVersion;
   final String updatedAt;
 
   List<MentorSupervisorThreadSummary> get botThreads => [
@@ -600,6 +932,12 @@ class MentorOverview {
 
   factory MentorOverview.fromJson(Json json) {
     final memoryJson = object(json['memorySummary']);
+    final parsedAttention = [
+      for (final item in objects(json['attentionQueue']))
+        MentorAttentionItem.fromJson(item),
+    ].where(
+      (item) => !isProtectedStudyBot(id: item.botId, name: item.title),
+    ).toList();
     return MentorOverview(
       threads: [
         for (final item in objects(json['threads']))
@@ -620,6 +958,10 @@ class MentorOverview {
       memorySummary: memoryJson == null
           ? null
           : MentorMemorySummary.fromJson(memoryJson),
+      attentionQueue: parsedAttention,
+      attentionCount: _intOf(json['attentionCount'], parsedAttention.length),
+      skillsCount: _intOf(json['skillsCount']),
+      mentorVersion: field(json, 'mentorVersion') ?? '7.0',
       updatedAt: field(json, 'updatedAt') ?? '',
     );
   }
@@ -785,9 +1127,16 @@ class DepartmentProjectBoard {
     required this.maxRounds,
     required this.finalSummary,
     required this.bossCallsCount,
+    this.tasks = const [],
     this.progress,
     this.outputFiles = const [],
     this.qualityGate,
+    this.auditLog = const [],
+    this.dag,
+    this.appliedSkillIds = const [],
+    this.evolvedSkillIds = const [],
+    this.needsAttention = false,
+    this.attentionReason,
     this.error,
     required this.createdAt,
     required this.updatedAt,
@@ -805,9 +1154,16 @@ class DepartmentProjectBoard {
   final int maxRounds;
   final String finalSummary;
   final int bossCallsCount;
+  final List<DepartmentTaskItem> tasks;
   final DepartmentProjectProgress? progress;
   final List<DepartmentOutputFile> outputFiles;
   final DepartmentQualityGateReport? qualityGate;
+  final List<DepartmentAuditEntry> auditLog;
+  final DepartmentDagSummary? dag;
+  final List<String> appliedSkillIds;
+  final List<String> evolvedSkillIds;
+  final bool needsAttention;
+  final String? attentionReason;
   final String? error;
   final String createdAt;
   final String updatedAt;
@@ -816,9 +1172,29 @@ class DepartmentProjectBoard {
   bool get isCompleted => status == 'completed';
   bool get isFailed => status == 'failed';
 
+  /// Returns tasks in deterministic DAG execution order when available.
+  List<DepartmentTaskItem> get orderedTasks {
+    final order = dag?.executionOrder ?? const <String>[];
+    if (order.isEmpty || tasks.length <= 1) return tasks;
+    final byId = {for (final item in tasks) item.id: item};
+    final ordered = <DepartmentTaskItem>[];
+    final seen = <String>{};
+    for (final id in order) {
+      final found = byId[id];
+      if (found != null && seen.add(id)) {
+        ordered.add(found);
+      }
+    }
+    for (final item in tasks) {
+      if (seen.add(item.id)) ordered.add(item);
+    }
+    return ordered;
+  }
+
   factory DepartmentProjectBoard.fromJson(Json json) {
     final progressJson = object(json['progress']);
     final gateJson = object(json['qualityGate']);
+    final dagJson = object(json['dag']);
     return DepartmentProjectBoard(
       projectId: field(json, 'projectId') ?? '',
       departmentId: field(json, 'departmentId') ?? '',
@@ -832,6 +1208,10 @@ class DepartmentProjectBoard {
       maxRounds: _intOf(json['maxRounds'], 1),
       finalSummary: field(json, 'finalSummary') ?? '',
       bossCallsCount: _intOf(json['bossCallsCount']),
+      tasks: [
+        for (final item in objects(json['tasks']))
+          DepartmentTaskItem.fromJson(item),
+      ],
       progress: progressJson == null
           ? null
           : DepartmentProjectProgress.fromJson(progressJson),
@@ -842,6 +1222,15 @@ class DepartmentProjectBoard {
       qualityGate: gateJson == null
           ? null
           : DepartmentQualityGateReport.fromJson(gateJson),
+      auditLog: [
+        for (final item in objects(json['auditLog']))
+          DepartmentAuditEntry.fromJson(item),
+      ],
+      dag: dagJson == null ? null : DepartmentDagSummary.fromJson(dagJson),
+      appliedSkillIds: _stringsOf(json['appliedSkillIds']),
+      evolvedSkillIds: _stringsOf(json['evolvedSkillIds']),
+      needsAttention: _boolOf(json['needsAttention']),
+      attentionReason: field(json, 'attentionReason'),
       error: field(json, 'error'),
       createdAt: field(json, 'createdAt') ?? '',
       updatedAt: field(json, 'updatedAt') ?? '',
@@ -918,4 +1307,30 @@ class MentorDepartmentSummary {
             DepartmentProjectBoard.fromJson(item),
         ],
       );
+}
+
+class AgentPackImportResult {
+  const AgentPackImportResult({
+    required this.ok,
+    this.department,
+    required this.importedBotsCount,
+    required this.importedSkillsCount,
+  });
+
+  final bool ok;
+  final MentorDepartmentSummary? department;
+  final int importedBotsCount;
+  final int importedSkillsCount;
+
+  factory AgentPackImportResult.fromJson(Json json) {
+    final deptJson = object(json['department']);
+    return AgentPackImportResult(
+      ok: _boolOf(json['ok'], true),
+      department: deptJson == null
+          ? null
+          : MentorDepartmentSummary.fromJson(deptJson),
+      importedBotsCount: _intOf(json['importedBotsCount']),
+      importedSkillsCount: _intOf(json['importedSkillsCount']),
+    );
+  }
 }

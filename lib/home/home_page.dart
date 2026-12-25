@@ -750,7 +750,7 @@ class _HomePageState extends State<HomePage> {
             TextButton(onPressed: _stopArranging, child: Text(tr('완료', 'Done')))
           else ...[
             IconButton(
-              tooltip: 'Нянька 6.5',
+              tooltip: 'Нянька 7.0',
               onPressed: () => _push(MentorPage(store: store)),
               icon: const Icon(Icons.auto_awesome_outlined),
             ),
